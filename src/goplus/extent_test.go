@@ -6,6 +6,7 @@ package goplus_test
 
 import (
 	"goplus"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -41,7 +42,37 @@ func checkExtent[T any](t *testing.T, s []T) {
 			t.Fatalf("%T len %d: ObjectExtent(last byte) = (%p, %d, %v), want (%p, %d, true)",
 				s, len(s), base, size, ok, want, wantSize)
 		}
+		// ObjectPointerFree reports the same extent, and whether T has
+		// pointers as its reflect description says.
+		wantNoPtrs := !hasPointers(reflect.TypeFor[T]())
+		for _, q := range []unsafe.Pointer{p, last} {
+			base, size, noPtrs, ok := goplus.ObjectPointerFree(q)
+			if !ok || base != want || size != wantSize || noPtrs != wantNoPtrs {
+				t.Fatalf("%T len %d: ObjectPointerFree(%p) = (%p, %d, %v, %v), want (%p, %d, %v, true)",
+					s, len(s), q, base, size, noPtrs, ok, want, wantSize, wantNoPtrs)
+			}
+		}
 	}
+}
+
+// hasPointers reports whether a value of type t holds any pointer word,
+// walking the type rather than asking the runtime: the oracle for
+// ObjectPointerFree's noPointers.
+func hasPointers(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.UnsafePointer, reflect.Map, reflect.Chan,
+		reflect.Func, reflect.Interface, reflect.String, reflect.Slice:
+		return true
+	case reflect.Array:
+		return t.Len() > 0 && hasPointers(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if hasPointers(t.Field(i).Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestObjectExtentSizes covers every size class, with and without
@@ -73,6 +104,141 @@ func TestObjectExtentSizes(t *testing.T) {
 		t.Fatalf("checked only %d sizes", checked)
 	}
 	runtime.KeepAlive(keep)
+}
+
+// TestObjectPointerFree covers types with and without pointers, each as
+// a single small object, as an object with a malloc header (past 512
+// bytes) and as a large one. ptrS is the shape govm#670 measured: an
+// unsafe.Slice over N stays inside the slot and reaches P.
+func TestObjectPointerFree(t *testing.T) {
+	type ptrS struct {
+		N int64
+		P *int64
+	}
+	type noPtrS struct {
+		N, M int64
+	}
+	type zeroPtrs struct {
+		N int64
+		_ [0]*int64 // no pointer words: the array is empty
+	}
+	type uintptrS struct {
+		A, B uintptr
+	}
+	type strS struct {
+		N int64
+		S string
+	}
+	type tailPtr struct {
+		N [100]int64
+		P *int64 // the only pointer, after a long pointer-free prefix
+	}
+	type deep struct {
+		A [3]noPtrS
+		B [2]struct {
+			N int64
+			F func()
+		}
+	}
+	cases := []struct {
+		name       string
+		wantNoPtrs bool
+		run        func(t *testing.T, n int) bool
+	}{
+		{"ptrS", false, pointerFreeCase[ptrS]},
+		{"noPtrS", true, pointerFreeCase[noPtrS]},
+		{"zeroPtrs", true, pointerFreeCase[zeroPtrs]},
+		{"uintptrS", true, pointerFreeCase[uintptrS]},
+		{"strS", false, pointerFreeCase[strS]},
+		{"any", false, pointerFreeCase[any]},
+		{"tailPtr", false, pointerFreeCase[tailPtr]},
+		{"deep", false, pointerFreeCase[deep]},
+		{"float64", true, pointerFreeCase[float64]},
+		{"chan", false, pointerFreeCase[chan int]},
+		{"map", false, pointerFreeCase[map[int]int]},
+	}
+	ran := 0
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, n := range []int{1, 100, 10000} {
+				if noPtrs := c.run(t, n); noPtrs != c.wantNoPtrs {
+					t.Fatalf("len %d: noPointers %v, want %v", n, noPtrs, c.wantNoPtrs)
+				}
+				ran++
+			}
+		})
+	}
+	// A positive marker that every case reached its check.
+	if ran != 3*len(cases) {
+		t.Fatalf("ran %d cases, want %d", ran, 3*len(cases))
+	}
+}
+
+// pointerFreeCase allocates n values of T and checks that, for the first,
+// middle and last of them, ObjectPointerFree reports the extent
+// ObjectExtent does, one that contains the whole allocation, and the
+// noPointers the reflect oracle gives for T. It returns that noPointers,
+// for the caller to check against its own expectation.
+//
+// (checkExtent's exact size does not apply: cap*sizeof(T) is the slot
+// only when sizeof(T) divides it.)
+func pointerFreeCase[T any](t *testing.T, n int) bool {
+	t.Helper()
+	var s []T
+	if n == 1 {
+		s = unsafe.Slice(new(T), 1)
+	} else {
+		s = make([]T, n)
+	}
+	start := uintptr(unsafe.Pointer(unsafe.SliceData(s)))
+	end := start + uintptr(len(s))*unsafe.Sizeof(s[0])
+	wantNoPtrs := !hasPointers(reflect.TypeFor[T]())
+	for _, i := range []int{0, len(s) / 2, len(s) - 1} {
+		q := unsafe.Pointer(&s[i])
+		base, size, noPtrs, ok := goplus.ObjectPointerFree(q)
+		eBase, eSize, eOK := goplus.ObjectExtent(q)
+		if !ok || base != eBase || size != eSize || ok != eOK ||
+			uintptr(base) > start || end > uintptr(base)+size || noPtrs != wantNoPtrs {
+			t.Fatalf("%T len %d: ObjectPointerFree(&s[%d]) = (%p, %d, %v, %v), want ObjectExtent's (%p, %d, %v) containing [%#x, %#x), noPointers %v",
+				s, n, i, base, size, noPtrs, ok, eBase, eSize, eOK, start, end, wantNoPtrs)
+		}
+	}
+	runtime.KeepAlive(s)
+	return wantNoPtrs
+}
+
+// TestObjectPointerFreeTiny checks a tiny allocation, whose block is
+// shared with its neighbours: all of them are pointer-free.
+func TestObjectPointerFreeTiny(t *testing.T) {
+	x := new([3]byte)
+	base, size, noPtrs, ok := goplus.ObjectPointerFree(unsafe.Pointer(&x[1]))
+	if !ok || !noPtrs || size != 16 || uintptr(base) > uintptr(unsafe.Pointer(x)) {
+		t.Fatalf("ObjectPointerFree(tiny) = (%p, %d, %v, %v), want a pointer-free 16-byte block containing %p",
+			base, size, noPtrs, ok, x)
+	}
+	runtime.KeepAlive(x)
+}
+
+func TestObjectPointerFreeNotHeap(t *testing.T) {
+	for _, p := range []unsafe.Pointer{nil, unsafe.Pointer(&global[10])} {
+		if base, size, noPtrs, ok := goplus.ObjectPointerFree(p); ok || noPtrs || base != nil || size != 0 {
+			t.Errorf("ObjectPointerFree(%p) = (%p, %d, %v, %v), want (nil, 0, false, false)", p, base, size, noPtrs, ok)
+		}
+	}
+	if noPtrs, ok := stackPointerFree(); ok || noPtrs {
+		t.Errorf("ObjectPointerFree(stack) = (%v, %v), want (false, false)", noPtrs, ok)
+	}
+	// As for stackExtent: the buffer must really be on the stack.
+	if n := testing.AllocsPerRun(10, func() { stackPointerFree() }); n != 0 {
+		t.Fatalf("stackPointerFree allocates %v times; its buffer escaped to the heap", n)
+	}
+}
+
+//go:noinline
+func stackPointerFree() (noPtrs, ok bool) {
+	var buf [32]int64
+	_, _, noPtrs, ok = goplus.ObjectPointerFree(unsafe.Pointer(&buf[3]))
+	return noPtrs, ok
 }
 
 func TestObjectExtentStruct(t *testing.T) {

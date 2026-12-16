@@ -91,4 +91,5 @@ package goplus
 // callback say, is refused there; before, it was let through or waited
 // for the runtime's call to return, and a recursion through the callback
 // ran on to the process-wide maximum.
-const JIT = 16
+// Level 17: [ObjectPointerFree].
+const JIT = 17

@@ -17,34 +17,62 @@ import (
 // goplus_objectExtent returns the base address and slot size of the heap
 // object containing p, or base == 0 if p does not point into one.
 //
-// Unlike findObject it never reports a bad pointer: the caller is asking
-// about a pointer it does not trust to be in the heap.
-//
 // It is nosplit because p may point into the calling goroutine's stack,
 // and as a uintptr it would not be adjusted if the stack moved.
 //
 //go:linkname goplus_objectExtent goplus.runtime_objectExtent
 //go:nosplit
 func goplus_objectExtent(p uintptr) (base, size uintptr) {
+	base, size, _ = goplusObjectExtent(p)
+	return base, size
+}
+
+// goplus_objectPointerFree is goplus_objectExtent, and also reports
+// whether the object's span is noscan.
+//
+//go:linkname goplus_objectPointerFree goplus.runtime_objectPointerFree
+//go:nosplit
+func goplus_objectPointerFree(p uintptr) (base, size uintptr, noscan bool) {
+	return goplusObjectExtent(p)
+}
+
+// goplusObjectExtent returns the base address and slot size of the heap
+// object containing p, and whether its span is noscan; or base == 0 if p
+// does not point into a heap object.
+//
+// Unlike findObject it never reports a bad pointer: the caller is asking
+// about a pointer it does not trust to be in the heap.
+//
+// noscan is the span class's bit, which mallocgc sets exactly when the
+// object's type is nil or has no pointers (large objects included, see
+// allocLarge); every object in a noscan span is pointer-free, and so is
+// a tiny block, which holds only pointer-free objects. A span's class
+// does not change while it is in use, so the bit is stable for as long
+// as the caller keeps p alive. (A freed user arena chunk is switched to
+// noscan, but its memory is also made to fault.)
+//
+//go:nosplit
+func goplusObjectExtent(p uintptr) (base, size uintptr, noscan bool) {
 	s := spanOfHeap(p)
 	if s == nil {
-		return 0, 0
+		return 0, 0, false
 	}
 	idx := s.objIndex(p)
 	base = s.base() + idx*s.elemsize
 	size = s.elemsize
+	noscan = s.spanclass.noscan()
 	// A small object whose pointer map does not fit in the span's heap
 	// bits starts with a malloc header holding its type. The allocator
 	// returns the address after it (see typePointersOfUnchecked).
-	if !s.spanclass.noscan() && !heapBitsInSpan(s.elemsize) && s.spanclass.sizeclass() != 0 {
+	if !noscan && !heapBitsInSpan(s.elemsize) && s.spanclass.sizeclass() != 0 {
 		base += gc.MallocHeaderSize
 		size -= gc.MallocHeaderSize
 		if p < base {
 			// p points at the header, which no Go value occupies.
-			return 0, 0
+			return 0, 0, false
 		}
 	}
-	return base, size
+	return base, size, noscan
 }
 
 // goplus_setNoTinyAlloc sets whether the calling goroutine bypasses the

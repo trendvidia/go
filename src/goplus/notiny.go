@@ -18,7 +18,15 @@ import _ "unsafe" // for go:linkname
 // for it inside the runtime and the standard library: string
 // concatenation, conversions, append growth.
 //
-// The cost is memory: a 1-byte allocation occupies 16 bytes. Goroutines
+// With the setting on, the goroutine is also a guest's, as
+// [ObjectGuest] reports: every allocation it causes is zeroed in full,
+// padding past the requested size included, even where the code that
+// asked for it would write every byte it uses (the bytes of a new
+// string, a slice an append grows), and is recorded as the guest's.
+//
+// The cost is memory: a 1-byte allocation occupies 16 bytes; and time:
+// the goroutine's allocations take the allocator's slower path, zero
+// what the faster one would have left, and set a bit each. Goroutines
 // without the setting are unaffected.
 func SetNoTinyAlloc(on bool) (prev bool) {
 	return runtime_setNoTinyAlloc(on)

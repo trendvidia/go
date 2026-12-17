@@ -23,7 +23,7 @@ import (
 //go:linkname goplus_objectExtent goplus.runtime_objectExtent
 //go:nosplit
 func goplus_objectExtent(p uintptr) (base, size uintptr) {
-	base, size, _ = goplusObjectExtent(p)
+	base, size, _, _ = goplusObjectExtent(p)
 	return base, size
 }
 
@@ -33,12 +33,23 @@ func goplus_objectExtent(p uintptr) (base, size uintptr) {
 //go:linkname goplus_objectPointerFree goplus.runtime_objectPointerFree
 //go:nosplit
 func goplus_objectPointerFree(p uintptr) (base, size uintptr, noscan bool) {
+	base, size, noscan, _ = goplusObjectExtent(p)
+	return base, size, noscan
+}
+
+// goplus_objectGuest is goplus_objectPointerFree, and also reports
+// whether a guest goroutine allocated the object (see goplusMarkGuest).
+//
+//go:linkname goplus_objectGuest goplus.runtime_objectGuest
+//go:nosplit
+func goplus_objectGuest(p uintptr) (base, size uintptr, noscan, guest bool) {
 	return goplusObjectExtent(p)
 }
 
 // goplusObjectExtent returns the base address and slot size of the heap
-// object containing p, and whether its span is noscan; or base == 0 if p
-// does not point into a heap object.
+// object containing p, whether its span is noscan, and whether a guest
+// goroutine allocated it; or base == 0 if p does not point into a heap
+// object.
 //
 // Unlike findObject it never reports a bad pointer: the caller is asking
 // about a pointer it does not trust to be in the heap.
@@ -51,11 +62,16 @@ func goplus_objectPointerFree(p uintptr) (base, size uintptr, noscan bool) {
 // as the caller keeps p alive. (A freed user arena chunk is switched to
 // noscan, but its memory is also made to fault.)
 //
+// guest is the object's bit in s.goplusGuest. It too is stable while p
+// is held: it is set before the allocation returns, and cleared only when
+// the object is freed. The guest allocated the whole slot, which it
+// zeroed (see goplus_guest.go); a tiny block is never a guest's.
+//
 //go:nosplit
-func goplusObjectExtent(p uintptr) (base, size uintptr, noscan bool) {
+func goplusObjectExtent(p uintptr) (base, size uintptr, noscan, guest bool) {
 	s := spanOfHeap(p)
 	if s == nil {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	idx := s.objIndex(p)
 	base = s.base() + idx*s.elemsize
@@ -69,10 +85,10 @@ func goplusObjectExtent(p uintptr) (base, size uintptr, noscan bool) {
 		size -= gc.MallocHeaderSize
 		if p < base {
 			// p points at the header, which no Go value occupies.
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 	}
-	return base, size, noscan
+	return base, size, noscan, goplusIsGuest(s, idx)
 }
 
 // goplus_setNoTinyAlloc sets whether the calling goroutine bypasses the

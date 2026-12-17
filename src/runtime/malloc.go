@@ -1099,6 +1099,15 @@ func mallocgc(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 		goplusPanicAllocBudget()
 	}
 
+	// A goplus guest's allocation is zeroed in full, slot padding
+	// included, and recorded as the guest's below (see goplus_guest.go).
+	// The size-specialised functions above do the same in their slow
+	// path.
+	guest := getg().goplusNoTiny
+	if guest {
+		needzero = true
+	}
+
 	// It's possible for any malloc to trigger sweeping, which may in
 	// turn queue finalizers. Record this dynamic lock edge.
 	// N.B. Compiled away if lockrank experiment is not enabled.
@@ -1179,6 +1188,9 @@ func mallocgc(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 		// Mark any object allocated while in secret mode as secret.
 		// This ensures we zero it immediately when freeing it.
 		addSecret(x, size)
+	}
+	if guest {
+		goplusMarkGuest(x)
 	}
 
 	// Notify sanitizers, if enabled.
@@ -2031,6 +2043,9 @@ func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) bool {
 	}
 
 	if noscan {
+		// Whoever reuses the slot must find no goplus guest bit, as
+		// after sweep.
+		goplusClearGuest(uintptr(v))
 		c.addReusableNoscan(spc, uintptr(v))
 	} else {
 		// TODO(thepudds): implemented in later CL in our stack.

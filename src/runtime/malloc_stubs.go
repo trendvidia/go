@@ -78,9 +78,11 @@ func mallocStub(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 		// check.
 		mp = acquirem()
 
-		// Do we need to fall back to slow path?
+		// Do we need to fall back to slow path? A goplus guest's
+		// allocations take it, to be zeroed and recorded (see
+		// goplus_guest.go).
 		forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
-			(isTiny_ && getg().goplusNoTiny)
+			getg().goplusNoTiny
 
 		if forceSlowPath {
 			releasem(mp) // Slow path will reacquire.
@@ -132,6 +134,13 @@ func mallocStub(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 			goplusPanicAllocBudget()
 		}
 
+		// A goplus guest's allocation is zeroed in full, slot padding
+		// included, so that nothing a freed object left in the slot
+		// survives (see goplus_guest.go).
+		if getg().goplusNoTiny {
+			needzero = true
+		}
+
 		// It's possible for any malloc to trigger sweeping, which may
 		// in turn queue finalizers. Record this dynamic lock edge.
 		// N.B. Compiled away if lockrank experiment is not enabled.
@@ -165,6 +174,11 @@ func postMallocgc(x unsafe.Pointer, typ *_type, size uintptr, elemsize uintptr) 
 			// Mark any object allocated while in secret mode as secret.
 			// This ensures we zero it immediately when freeing it.
 			addSecret(x, size)
+		}
+		// Record a goplus guest's allocation as the guest's. (A guest
+		// never reaches the tiny allocator: see mallocStub.)
+		if gp.goplusNoTiny {
+			goplusMarkGuest(x)
 		}
 	}
 

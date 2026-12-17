@@ -228,6 +228,7 @@ type mheap struct {
 	specialSecretAlloc         fixalloc // allocator for specialSecret
 	speciallock                mutex    // lock for special record allocators.
 	arenaHintAlloc             fixalloc // allocator for arenaHints
+	goplusGuestAlloc           fixalloc // allocator for goplusGuestBits, protected by lock
 
 	// User arena state.
 	//
@@ -513,6 +514,12 @@ type mspan struct {
 	specials              *special      // linked list of special records sorted by offset.
 	userArenaChunkFree    addrRange     // interval for managing chunk allocation
 	largeType             *_type        // malloc header for large objects.
+
+	// goplusGuest has a bit per object, set when a goroutine with
+	// goplus.SetNoTinyAlloc on allocated it, or nil if none did since
+	// the span was allocated. Set with goplusMarkGuest, cleared by sweep
+	// for each object it frees, freed with the span; accessed atomically.
+	goplusGuest *goplusGuestBits
 }
 
 func (s *mspan) base() uintptr {
@@ -793,6 +800,7 @@ func (h *mheap) init() {
 	h.specialWeakHandleAlloc.init(unsafe.Sizeof(specialWeakHandle{}), nil, nil, &memstats.gcMiscSys)
 	h.specialBubbleAlloc.init(unsafe.Sizeof(specialBubble{}), nil, nil, &memstats.other_sys)
 	h.arenaHintAlloc.init(unsafe.Sizeof(arenaHint{}), nil, nil, &memstats.other_sys)
+	h.goplusGuestAlloc.init(unsafe.Sizeof(goplusGuestBits{}), nil, nil, &memstats.other_sys)
 
 	// Don't zero mspan allocations. Background sweeping can
 	// inspect a span concurrently with allocating it, so it's
@@ -1744,6 +1752,12 @@ func (h *mheap) freeSpanLocked(s *mspan, typ spanAllocType) {
 		if gcUsesSpanInlineMarkBits(s.elemsize) {
 			atomic.And8(&arena.pageUseSpanInlineMarkBits[pageIdx], ^pageMask)
 		}
+
+		// No object is left for a goplus guest bit to describe.
+		if s.goplusGuest != nil {
+			h.goplusGuestAlloc.free(unsafe.Pointer(s.goplusGuest))
+			atomic.StorepNoWB(unsafe.Pointer(&s.goplusGuest), nil)
+		}
 	default:
 		throw("mheap.freeSpanLocked - invalid span state")
 	}
@@ -1826,6 +1840,7 @@ func (span *mspan) init(base uintptr, npages uintptr) {
 	span.allocBits = nil
 	span.gcmarkBits = nil
 	span.pinnerBits = nil
+	span.goplusGuest = nil // freed by freeSpanLocked
 	span.state.set(mSpanDead)
 	lockInit(&span.speciallock, lockRankMspanSpecial)
 }

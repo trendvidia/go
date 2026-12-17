@@ -121,35 +121,54 @@ func TestObjectGuestReuse(t *testing.T) {
 						guestSink[i] = a.alloc()
 					}
 				})
-				// The bytes the first objects occupied. A large object's
-				// pages may come back at another offset.
+				// Free every other object, recording the bytes it occupied
+				// (a large object's pages may come back at another offset),
+				// and keep the rest. A span left partly used goes back to
+				// the allocator's partial list, which it refills from before
+				// taking a new span, so the freed slots come back; a span
+				// freed whole returns its pages to the heap, and whether the
+				// next span reuses them is the page allocator's affair.
 				freed := make(map[uintptr]bool, n)
-				for _, p := range guestSink {
+				var kept []unsafe.Pointer
+				for i, p := range guestSink {
 					checkGuest(t, "first", p, a.size, first)
-					freed[uintptr(p)] = true
-					freed[uintptr(p)+a.size-1] = true
+					if i%2 == 0 {
+						freed[uintptr(p)] = true
+						freed[uintptr(p)+a.size-1] = true
+					} else {
+						kept = append(kept, p)
+					}
 				}
 				clear(guestSink)
-				runtime.GC() // frees them, and sweeps
+				runtime.GC() // frees half, and sweeps
 
+				// Allocate at least n, and on until one lands in a freed
+				// slot: a large object's pages go to the lowest free run
+				// that fits, which may be one this test did not free.
 				reused := 0
+				guestSink = guestSink[:0]
 				onGoroutine(!first, func() {
-					for i := range guestSink {
-						guestSink[i] = a.alloc()
+					for len(guestSink) < n || reused == 0 && len(guestSink) < 8*n {
+						p := a.alloc()
+						guestSink = append(guestSink, p)
+						if freed[uintptr(p)] || freed[uintptr(p)+a.size-1] {
+							reused++
+						}
 					}
 				})
 				for _, p := range guestSink {
-					if freed[uintptr(p)] || freed[uintptr(p)+a.size-1] {
-						reused++
-					}
 					checkGuest(t, "second", p, a.size, !first)
 				}
 				clear(guestSink)
 				runtime.GC()
+				// The objects that survived both collections keep their bit.
+				for _, p := range kept {
+					checkGuest(t, "kept", p, a.size, first)
+				}
 				if reused == 0 {
 					t.Fatalf("none of %d allocations reused a freed slot; the test shows nothing", n)
 				}
-				t.Logf("%d of %d allocations reused a slot", reused, n)
+				t.Logf("%d of %d allocations reused a slot", reused, len(guestSink))
 			})
 		}
 	}
@@ -207,21 +226,28 @@ func TestObjectGuestConcurrent(t *testing.T) {
 	}
 }
 
-// fillJunk allocates n byte slices of size bytes, fills them with a
-// non-zero pattern, frees them, and returns their addresses.
-func fillJunk(n, size int) map[uintptr]bool {
-	addrs := make(map[uintptr]bool, n)
+// fillJunk allocates n byte slices of size bytes and fills them with a
+// non-zero pattern. It frees every other one, returning their addresses,
+// and returns the rest, which the caller keeps alive so that the spans
+// stay partly used and their freed slots come back (see
+// TestObjectGuestReuse).
+func fillJunk(n, size int) (freed map[uintptr]bool, kept [][]byte) {
+	freed = make(map[uintptr]bool, n)
 	junk := make([][]byte, n)
 	for i := range junk {
 		junk[i] = make([]byte, size)
 		for j := range junk[i] {
 			junk[i][j] = 0xa5
 		}
-		addrs[uintptr(unsafe.Pointer(unsafe.SliceData(junk[i])))] = true
+		if i%2 == 0 {
+			freed[uintptr(unsafe.Pointer(unsafe.SliceData(junk[i])))] = true
+		} else {
+			kept = append(kept, junk[i])
+		}
 	}
 	clear(junk)
 	runtime.GC()
-	return addrs
+	return freed, kept
 }
 
 // TestGuestZeroing has a host fill slots with a pattern and free them, then
@@ -260,12 +286,18 @@ func TestGuestZeroing(t *testing.T) {
 	for _, m := range makers {
 		t.Run(m.name, func(t *testing.T) {
 			for _, guest := range []bool{false, true} {
-				junk := fillJunk(m.count, m.slot)
+				junk, kept := fillJunk(m.count, m.slot)
+				// Allocate at least count, and on until one reuses a junk
+				// slot (see TestObjectGuestReuse).
 				var reused, stale int
-				guestSink = make([]unsafe.Pointer, m.count)
+				guestSink = guestSink[:0]
 				onGoroutine(guest, func() {
-					for i := range guestSink {
-						guestSink[i] = m.make(m.n)
+					for len(guestSink) < m.count || reused == 0 && len(guestSink) < 8*m.count {
+						p := m.make(m.n)
+						guestSink = append(guestSink, p)
+						if junk[uintptr(p)] {
+							reused++
+						}
 					}
 				})
 				for _, p := range guestSink {
@@ -273,9 +305,6 @@ func TestGuestZeroing(t *testing.T) {
 					if !ok || base != p || size != uintptr(m.slot) {
 						t.Fatalf("guest=%v: ObjectExtent(%p) = (%p, %d, %v), want (%p, %d, true)",
 							guest, p, base, size, ok, p, m.slot)
-					}
-					if junk[uintptr(p)] {
-						reused++
 					}
 					from := m.n
 					if m.values {
@@ -289,8 +318,10 @@ func TestGuestZeroing(t *testing.T) {
 					}
 				}
 				clear(guestSink)
+				runtime.KeepAlive(kept)
+				kept = nil
 				runtime.GC() // so that the next round's junk takes these slots
-				t.Logf("guest=%v: %d of %d reused a junk slot, %d kept junk", guest, reused, m.count, stale)
+				t.Logf("guest=%v: %d of %d reused a junk slot, %d kept junk", guest, reused, len(guestSink), stale)
 				if reused == 0 {
 					t.Fatalf("guest=%v: no allocation reused a junk slot; the test shows nothing", guest)
 				}
@@ -298,7 +329,7 @@ func TestGuestZeroing(t *testing.T) {
 					t.Fatalf("host: no slot kept its junk; the test shows nothing")
 				}
 				if guest && stale != 0 {
-					t.Errorf("guest: %d of %d slots kept junk a freed object left", stale, m.count)
+					t.Errorf("guest: %d of %d slots kept junk a freed object left", stale, len(guestSink))
 				}
 			}
 		})

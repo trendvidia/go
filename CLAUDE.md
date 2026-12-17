@@ -96,11 +96,11 @@ wrong conclusions:
 
 ## CI
 
-Two workflows, on GitHub-hosted runners (free: the repo is public) —
+Three workflows, on GitHub-hosted runners (free: the repo is public) —
 `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`,
 `windows-11-arm`. No self-hosted runners remain (removed 2026-10-12).
 Jobs are named `<workflow> <goos>/<goarch>`; branch protection on
-`trendvidia` requires all 10 by that name. Admins (only the `trendvidia`
+`trendvidia` requires all 15 by that name. Admins (only the `trendvidia`
 account, which agent sessions also use) may bypass; merging stays the
 owner's call.
 
@@ -109,6 +109,10 @@ owner's call.
 - **`dist-test`** — `all.bash` per Unix platform, a core-stdlib smoke on
   Windows. Broad regression cover; short-skips the plugin suites, see
   above.
+- **`goplus-runtime`** — the runtime's `TestGoplus*` tests and goplus's
+  stack-limit tests ×200, on all five legs, also under `-race` where the
+  race detector exists (not windows/arm64). The only place the runtime
+  tests run on Windows or under `-race`: `dist-test` runs neither.
 
 Hosted x64 machines all have AVX2, so nothing in CI covers an AVX-only
 CPU; run on an AVX-only machine by hand for simd/runtime work. windows/arm64 builds

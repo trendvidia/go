@@ -1,0 +1,210 @@
+name: goplus-runtime
+
+# The runtime half of the fork's goplus API (src/runtime/goplus*.go), tested
+# on every GitHub-hosted platform, under the race detector where it exists.
+#
+# dist-test does not cover it: all.bash runs the runtime tests with -short
+# and never with -race, and the Windows legs do not run package runtime at
+# all (its gdb tests fail with mingw's gdb). So the stack limit's runtime
+# tests ran under -race on no platform and on Windows not at all, and two
+# of them failed on every linux/amd64 -race run unseen (#132). This
+# workflow runs, per leg:
+#
+#   - the runtime's TestGoplus* tests, plain and under -race;
+#   - goplus's stack-limit tests 200 times over, plain and under -race,
+#     the stress #113 and #123 asked for.
+#
+# The -run filter keeps package runtime's gdb tests out on Windows. Each
+# step requires a positive marker that the tests ran: a filter that matched
+# nothing, or a leg that skipped them, would otherwise pass with "ok".
+#
+# Runner labels match dist-test.yml, plugin-matrix.yml and
+# release-binaries.yml. Hosted x64 machines all have AVX2, so no leg covers
+# an AVX-only CPU.
+
+on:
+  push:
+    branches: [trendvidia]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 7 * * *'
+
+concurrency:
+  group: goplus-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  goplus-runtime:
+    # The workflow name is in the job name because branch protection
+    # matches required checks by job name alone.
+    name: goplus-runtime ${{ matrix.goos }}/${{ matrix.goarch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # race: whether the race detector supports the platform
+          # (internal/platform.RaceDetectorSupported).
+          - { runs-on: macos-15, goos: darwin, goarch: arm64, race: true }
+          - { runs-on: ubuntu-24.04, goos: linux, goarch: amd64, race: true }
+          - { runs-on: ubuntu-24.04-arm, goos: linux, goarch: arm64, race: true }
+          - { runs-on: windows-2025, goos: windows, goarch: amd64, race: true }
+          - { runs-on: windows-11-arm, goos: windows, goarch: arm64, race: false }
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      # windows/arm64: cgo needs MSYS2's clangarm64, as in dist-test.yml,
+      # which explains the retries (#107).
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        continue-on-error: true
+        with:
+          msystem: CLANGARM64
+          update: false
+      - uses: msys2/setup-msys2@v2
+        id: msys2retry
+        if: runner.os == 'Windows' && runner.arch == 'ARM64' && steps.msys2.outcome == 'failure'
+        with:
+          msystem: CLANGARM64
+          update: false
+      - name: Install clangarm64 after refreshing MSYS2's keys (Windows arm64)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: msys2 {0}
+        run: |
+          timeout 300 pacman-key --refresh-keys || echo "::warning::pacman-key --refresh-keys failed; syncing with the keys the image has"
+          for attempt in 1 2 3; do
+            if pacman -Syy --noconfirm --needed mingw-w64-clang-aarch64-clang; then
+              exit 0
+            fi
+            echo "::warning::MSYS2 sync or install failed (attempt $attempt of 3); making the keyring again and retrying"
+            rm -rf /etc/pacman.d/gnupg
+            pacman-key --init || true
+            pacman-key --populate msys2 || true
+            timeout 300 pacman-key --refresh-keys || true
+            sleep 15
+          done
+          exit 1
+      - name: Use clangarm64 for cgo (Windows arm64)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          "${{ steps.msys2retry.outputs.msys2-location || steps.msys2.outputs.msys2-location }}\clangarm64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          "CC=clang" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # A cold, private build cache per run, as in dist-test.yml (#20).
+      - name: Use a cold, per-run build cache
+        shell: bash
+        run: |
+          cache="$RUNNER_TEMP/gocache-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -e "$cache" ]; then
+            echo "::error::$cache already exists: this run is not starting cold (trendvidia/go#20)"
+            exit 1
+          fi
+          echo "GOCACHE=$cache" >> "$GITHUB_ENV"
+
+      # CGO_ENABLED is unset for the build, as CLAUDE.md requires: a baked
+      # value changes the toolchain's cgo default (go-archive#9).
+      - name: Build the toolchain (Unix)
+        if: runner.os != 'Windows'
+        working-directory: src
+        run: |
+          GOROOT_BOOTSTRAP="$(go env GOROOT)" env -u CGO_ENABLED ./make.bash
+      - name: Build the toolchain (Windows)
+        if: runner.os == 'Windows'
+        working-directory: src
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('go env GOROOT') do set "GOROOT_BOOTSTRAP=%%i"
+          set "CGO_ENABLED="
+          call make.bat || exit /b 1
+
+      - name: Assert the built toolchain is go-plus
+        working-directory: src
+        shell: bash
+        run: |
+          v=$(../bin/go version)
+          echo "$v"
+          grep -q '(plus' <<<"$v" || { echo "::error::built toolchain is not the go-plus fork"; exit 1; }
+
+      # The stack-limit tests skip on architectures without the limit; every
+      # leg here has it, so each must PASS at least one, and none may skip.
+      - name: runtime TestGoplus* tests
+        working-directory: src
+        shell: bash
+        run: |
+          set -o pipefail
+          ../bin/go test -count=1 -timeout 20m -run '^TestGoplus' -v runtime 2>&1 | tee "$RUNNER_TEMP/rt.log"
+          pass=$(grep -c '^--- PASS: TestGoplus' "$RUNNER_TEMP/rt.log" || true)
+          maxstack=$(grep -c '^--- PASS: TestGoplusMaxStack' "$RUNNER_TEMP/rt.log" || true)
+          skipped=$(grep '^--- SKIP: TestGoplusMaxStack' "$RUNNER_TEMP/rt.log" || true)
+          echo "$pass TestGoplus* tests passed, $maxstack of them stack-limit tests"
+          if [ "$maxstack" -eq 0 ] || [ -n "$skipped" ]; then
+            echo "::error::the runtime stack-limit tests did not run here: $maxstack passed; skipped: $skipped"
+            exit 1
+          fi
+
+      - name: runtime TestGoplus* tests under -race
+        if: matrix.race
+        working-directory: src
+        shell: bash
+        run: |
+          set -o pipefail
+          ../bin/go test -race -count=1 -timeout 20m -run '^TestGoplus' -v runtime 2>&1 | tee "$RUNNER_TEMP/rtrace.log"
+          maxstack=$(grep -c '^--- PASS: TestGoplusMaxStack' "$RUNNER_TEMP/rtrace.log" || true)
+          echo "$maxstack stack-limit tests passed under -race"
+          [ "$maxstack" -gt 0 ] || { echo "::error::no runtime stack-limit test ran under -race"; exit 1; }
+
+      # TestMaxStackRepeated runs on every platform with the limit, so it
+      # must PASS exactly as many times as the count asks.
+      - name: goplus stack-limit tests, 200 times
+        working-directory: src
+        shell: bash
+        run: |
+          set -o pipefail
+          ../bin/go test -count=200 -timeout 30m -run MaxStack -v goplus 2>&1 | tee "$RUNNER_TEMP/gp.log" | grep -E '^(--- FAIL|FAIL|ok|panic|fatal error)' || true
+          grep -E '^--- (PASS|FAIL): ' "$RUNNER_TEMP/gp.log" | sed 's/ (.*//' | sort | uniq -c
+          if grep -q '^--- FAIL' "$RUNNER_TEMP/gp.log" || ! grep -q '^ok' "$RUNNER_TEMP/gp.log"; then
+            echo "::error::goplus stack-limit stress failed"
+            # What each failure said: the tests' own messages, and a
+            # fatal error with the start of its traceback.
+            grep -E '^ +[a-z_]+_test\.go:[0-9]+: ' "$RUNNER_TEMP/gp.log" | sort | uniq -c | sort -rn | head -40 || true
+            grep -A12 -E '^(panic|fatal error|runtime: goroutine stack exceeds)' "$RUNNER_TEMP/gp.log" | head -60 || true
+            exit 1
+          fi
+          n=$(grep -c '^--- PASS: TestMaxStackRepeated' "$RUNNER_TEMP/gp.log" || true)
+          [ "$n" -eq 200 ] || { echo "::error::TestMaxStackRepeated passed $n times, want 200"; exit 1; }
+
+      - name: goplus stack-limit tests, 200 times under -race
+        if: matrix.race
+        working-directory: src
+        shell: bash
+        run: |
+          set -o pipefail
+          ../bin/go test -race -count=200 -timeout 40m -run MaxStack -v goplus 2>&1 | tee "$RUNNER_TEMP/gprace.log" | grep -E '^(--- FAIL|FAIL|ok|panic|fatal error|WARNING: DATA RACE)' || true
+          grep -E '^--- (PASS|FAIL): ' "$RUNNER_TEMP/gprace.log" | sed 's/ (.*//' | sort | uniq -c
+          if grep -q '^--- FAIL' "$RUNNER_TEMP/gprace.log" || ! grep -q '^ok' "$RUNNER_TEMP/gprace.log"; then
+            echo "::error::goplus stack-limit stress under -race failed"
+            # What each failure said: the tests' own messages, and a
+            # fatal error with the start of its traceback.
+            grep -E '^ +[a-z_]+_test\.go:[0-9]+: ' "$RUNNER_TEMP/gprace.log" | sort | uniq -c | sort -rn | head -40 || true
+            grep -A12 -E '^(panic|fatal error|runtime: goroutine stack exceeds)' "$RUNNER_TEMP/gprace.log" | head -60 || true
+            exit 1
+          fi
+          n=$(grep -c '^--- PASS: TestMaxStackRepeated' "$RUNNER_TEMP/gprace.log" || true)
+          [ "$n" -eq 200 ] || { echo "::error::TestMaxStackRepeated passed $n times under -race, want 200"; exit 1; }
+
+      - name: Remove this run's build cache
+        if: always()
+        shell: bash
+        run: test -n "$GOCACHE" && rm -rf "$GOCACHE" || true

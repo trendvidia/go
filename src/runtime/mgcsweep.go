@@ -692,6 +692,15 @@ func (sl *sweepLocked) sweep(preserve bool) bool {
 		getg().m.p.ptr().trace.reclaimed += uintptr(nfreed) * s.elemsize
 	}
 
+	// A freed object is no longer a goplus guest's: clear its bit, so
+	// that whoever reuses the slot starts from none (see goplusMarkGuest).
+	// Every object that survives is marked, and keeps its bit.
+	if bits := s.goplusGuest; bits != nil {
+		for i := uintptr(0); i < divRoundUp(uintptr(s.nelems), 8); i++ {
+			atomic.And8(&bits.b[i], *s.gcmarkBits.bytep(i))
+		}
+	}
+
 	// gcmarkBits becomes the allocBits.
 	// get a fresh cleared gcmarkBits in preparation for next GC
 	s.allocBits = s.gcmarkBits

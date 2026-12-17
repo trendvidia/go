@@ -320,6 +320,7 @@ pkg goplus, const JIT ideal-int #10
 pkg goplus, func Release() string #91
 pkg goplus, func Revision() string #91
 pkg goplus, func ObjectExtent(unsafe.Pointer) (unsafe.Pointer, uintptr, bool) #10
+pkg goplus, func ObjectGuest(unsafe.Pointer) (unsafe.Pointer, uintptr, bool, bool, bool) #128
 pkg goplus, func ObjectPointerFree(unsafe.Pointer) (unsafe.Pointer, uintptr, bool, bool) #125
 pkg goplus, func SetNoTinyAlloc(bool) bool #15
 pkg goplus, func WriteBarrierEntry(int) uintptr #9

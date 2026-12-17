@@ -21,7 +21,8 @@ func mallocgcSmallScanNoHeaderSC1(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -179,7 +180,8 @@ func mallocgcSmallScanNoHeaderSC2(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -337,7 +339,8 @@ func mallocgcSmallScanNoHeaderSC3(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -495,7 +498,8 @@ func mallocgcSmallScanNoHeaderSC4(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -653,7 +657,8 @@ func mallocgcSmallScanNoHeaderSC5(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -811,7 +816,8 @@ func mallocgcSmallScanNoHeaderSC6(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -969,7 +975,8 @@ func mallocgcSmallScanNoHeaderSC7(size uintptr, typ *_type, needzero bool) unsaf
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1128,7 +1135,7 @@ func mallocgcTinySC2(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
 	mp = acquirem()
 
 	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
-		(getg().goplusNoTiny)
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1240,7 +1247,8 @@ func mallocgcSmallNoScanSC2(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1344,7 +1352,8 @@ func mallocgcSmallNoScanSC3(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1448,7 +1457,8 @@ func mallocgcSmallNoScanSC4(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1552,7 +1562,8 @@ func mallocgcSmallNoScanSC5(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1656,7 +1667,8 @@ func mallocgcSmallNoScanSC6(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1760,7 +1772,8 @@ func mallocgcSmallNoScanSC7(size uintptr, typ *_type, needzero bool) unsafe.Poin
 
 	mp = acquirem()
 
-	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0)
+	forceSlowPath := debug.malloc || gcBlackenEnabled != 0 || (goexperiment.RuntimeSecret && getg().secret > 0) ||
+		getg().goplusNoTiny
 
 	if forceSlowPath {
 		releasem(mp)
@@ -1869,6 +1882,10 @@ func mallocgcTinySlowPath(size uintptr, typ *_type, needzero bool) unsafe.Pointe
 
 	if d := getg().allocDomain; d != nil && d.add(size, 0) {
 		goplusPanicAllocBudget()
+	}
+
+	if getg().goplusNoTiny {
+		needzero = true
 	}
 
 	lockRankMayQueueFinalizer()
@@ -2014,6 +2031,10 @@ func mallocgcSmallScanSlowPath(size uintptr, typ *_type, needzero bool, spc span
 
 	if d := getg().allocDomain; d != nil && d.add(size, 0) {
 		goplusPanicAllocBudget()
+	}
+
+	if getg().goplusNoTiny {
+		needzero = true
 	}
 
 	lockRankMayQueueFinalizer()
@@ -2170,6 +2191,10 @@ func mallocgcSmallScanSlowPath(size uintptr, typ *_type, needzero bool, spc span
 		addSecret(x, size)
 	}
 
+	if gp.goplusNoTiny {
+		goplusMarkGuest(x)
+	}
+
 	if gcBlackenEnabled != 0 && elemsize != 0 {
 		if assistG := getg().m.curg; assistG != nil {
 			assistG.gcAssistBytes -= int64(elemsize - size)
@@ -2195,6 +2220,10 @@ func mallocgcSmallNoScanSlowPath(size uintptr, typ *_type, needzero bool, spc sp
 
 	if d := getg().allocDomain; d != nil && d.add(size, 0) {
 		goplusPanicAllocBudget()
+	}
+
+	if getg().goplusNoTiny {
+		needzero = true
 	}
 
 	lockRankMayQueueFinalizer()
@@ -2299,6 +2328,10 @@ post:
 	if goexperiment.RuntimeSecret && gp.secret > 0 {
 
 		addSecret(x, size)
+	}
+
+	if gp.goplusNoTiny {
+		goplusMarkGuest(x)
 	}
 
 	if gcBlackenEnabled != 0 && elemsize != 0 {

@@ -64,6 +64,30 @@ func ObjectPointerFree(p unsafe.Pointer) (base unsafe.Pointer, size uintptr, noP
 	return unsafe.Add(p, -(uintptr(p) - b)), n, noscan, true
 }
 
+// ObjectGuest reports the heap object containing p, as
+// [ObjectPointerFree] does, and whether a guest goroutine allocated it.
+//
+// A guest goroutine is one with [SetNoTinyAlloc] on. Every allocation it
+// makes is zeroed in full before it is returned, the slot's padding past
+// the requested size included, whatever the code that asked for it
+// would have settled for; so when guest is true, the slot holds nothing
+// but what that allocation wrote or zeroed. guest is false for an object
+// any other goroutine allocated, a tiny allocator block included, and
+// whenever ok is false. A slot freed by one kind of goroutine and reused
+// by the other reports the goroutine that allocated what is in it now.
+//
+// It is as safe to call concurrently with garbage collection as
+// [ObjectExtent], and its results stay valid for as long as the caller
+// holds p.
+func ObjectGuest(p unsafe.Pointer) (base unsafe.Pointer, size uintptr, noPointers, guest, ok bool) {
+	// See ObjectExtent for why p is passed as an integer.
+	b, n, noscan, g := runtime_objectGuest(uintptr(p))
+	if b == 0 {
+		return nil, 0, false, false, false
+	}
+	return unsafe.Add(p, -(uintptr(p) - b)), n, noscan, g, true
+}
+
 // Implemented in runtime.
 
 //go:linkname runtime_objectExtent
@@ -71,3 +95,6 @@ func runtime_objectExtent(p uintptr) (base, size uintptr)
 
 //go:linkname runtime_objectPointerFree
 func runtime_objectPointerFree(p uintptr) (base, size uintptr, noscan bool)
+
+//go:linkname runtime_objectGuest
+func runtime_objectGuest(p uintptr) (base, size uintptr, noscan, guest bool)

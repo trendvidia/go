@@ -92,4 +92,6 @@ package goplus
 // for the runtime's call to return, and a recursion through the callback
 // ran on to the process-wide maximum.
 // Level 17: [ObjectPointerFree].
-const JIT = 17
+// Level 18: [ObjectGuest]; a goroutine with [SetNoTinyAlloc] on has every
+// allocation zeroed in full and recorded as a guest's.
+const JIT = 18

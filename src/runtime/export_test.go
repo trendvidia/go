@@ -2177,3 +2177,28 @@ func TraceTypesOf(p unsafe.Pointer) (live, dead, gc unsafe.Pointer) {
 	gc = unsafe.Pointer(s.typePointersOfUnchecked(x).typ)
 	return
 }
+
+// GoplusGuestBitsBytes is the size of a span's goplus guest bits.
+const GoplusGuestBitsBytes = goplusGuestBitsBytes
+
+// GoplusGuestBitsInUse returns how many spans have goplus guest bits.
+func GoplusGuestBitsInUse() uintptr {
+	var n uintptr
+	systemstack(func() {
+		lock(&mheap_.lock)
+		n = mheap_.goplusGuestAlloc.inuse / unsafe.Sizeof(goplusGuestBits{})
+		unlock(&mheap_.lock)
+	})
+	return n
+}
+
+// SetGoplusGuest sets whether the calling goroutine is a goplus guest's,
+// as goplus.SetNoTinyAlloc does, and returns the previous setting.
+func SetGoplusGuest(on bool) bool { return goplus_setNoTinyAlloc(on) }
+
+// GoplusIsGuest reports whether a goplus guest allocated the heap object
+// containing p, as goplus.ObjectGuest does.
+func GoplusIsGuest(p unsafe.Pointer) bool {
+	_, _, _, guest := goplusObjectExtent(uintptr(p))
+	return guest
+}

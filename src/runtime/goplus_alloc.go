@@ -136,11 +136,16 @@ func goplusRefusable(gp *g, d *goplusAllocDomain) bool {
 // goplusCoroRecovers records that the current goroutine runs the body of
 // coro c and hands its panics to the goroutine waiting on c, so that
 // goplusRefusable may follow c to that goroutine; nil undoes it. iter.Pull
-// and iter.Pull2 call it on either side of the body's recover.
+// and iter.Pull2 call it on either side of the body's recover. A body that
+// thereby comes under a stack limit its stack is already past, as a new
+// goroutine's starting stack can be, has the stack shrunk at its next call
+// (goplusBindStack).
 //
 //go:linknamestd goplusCoroRecovers
 func goplusCoroRecovers(c *coro) {
-	getg().goplusCoro = c
+	gp := getg()
+	gp.goplusCoro = c
+	goplusBindStack(gp)
 }
 
 // goplusInMapWrite reports whether the current goroutine is allocating
@@ -244,7 +249,8 @@ func goplus_newAllocDomain() unsafe.Pointer {
 // goplus_setAllocDomain puts the calling goroutine in domain d (nil for
 // none), marks whether it is inside a Run call, and returns what it
 // replaced. newproc1 copies the domain to the goroutines it starts, but
-// not the mark.
+// not the mark. A goroutine that comes under a stack limit its stack is
+// already past has the stack shrunk at its next call (goplusBindStack).
 //
 //go:linkname goplus_setAllocDomain goplus.runtime_setAllocDomain
 func goplus_setAllocDomain(d unsafe.Pointer, inRun bool) (prev unsafe.Pointer, prevInRun bool) {
@@ -252,6 +258,7 @@ func goplus_setAllocDomain(d unsafe.Pointer, inRun bool) (prev unsafe.Pointer, p
 	prev, prevInRun = unsafe.Pointer(gp.allocDomain), gp.goplusInRun
 	gp.allocDomain = (*goplusAllocDomain)(d)
 	gp.goplusInRun = inRun
+	goplusBindStack(gp)
 	return prev, prevInRun
 }
 

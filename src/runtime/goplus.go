@@ -49,7 +49,8 @@ func goplus_objectGuest(p uintptr) (base, size uintptr, noscan, guest bool) {
 // goplusObjectExtent returns the base address and slot size of the heap
 // object containing p, whether its span is noscan, and whether a guest
 // goroutine allocated it; or base == 0 if p does not point into a heap
-// object.
+// object. Every pointer into [base, base+size) is one the garbage
+// collector accepts.
 //
 // Unlike findObject it never reports a bad pointer: the caller is asking
 // about a pointer it does not trust to be in the heap.
@@ -76,6 +77,14 @@ func goplusObjectExtent(p uintptr) (base, size uintptr, noscan, guest bool) {
 	idx := s.objIndex(p)
 	base = s.base() + idx*s.elemsize
 	size = s.elemsize
+	if s.spanclass.sizeclass() == 0 {
+		// A large object ends where it was asked to (allocLarge sets the
+		// span's limit there), not at the end of its last page: the
+		// garbage collector treats a pointer into the rest of that page
+		// as a bad pointer and throws (trendvidia/go#129), and
+		// spanOfHeap above already refuses one.
+		size = s.limit - s.base()
+	}
 	noscan = s.spanclass.noscan()
 	// A small object whose pointer map does not fit in the span's heap
 	// bits starts with a malloc header holding its type. The allocator

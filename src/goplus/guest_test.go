@@ -270,7 +270,7 @@ func TestGuestZeroing(t *testing.T) {
 	}{
 		{"MakeNoZero/specialised", 33, 48, 2048, makeNoZero, true},
 		{"MakeNoZero/generic", 150, 160, 2048, makeNoZero, true},
-		{"MakeNoZero/large", 40000, 40960, 16, makeNoZero, true},
+		{"MakeNoZero/large", 40000, 40960, 16, makeNoZero, true}, // MakeNoZero asks for whole pages
 		{"concat/specialised", 70, 80, 2048, func(n int) unsafe.Pointer {
 			sinkString = str[:n/2] + str[:n-n/2]
 			return unsafe.Pointer(unsafe.StringData(sinkString))

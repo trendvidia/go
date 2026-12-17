@@ -248,8 +248,9 @@ jobs:
         if: runner.os != 'Windows'
         working-directory: src
         run: |
-          ../bin/go version
-          ../bin/go version | grep -q '(plus' || { echo "::error::built toolchain is not the go-plus fork"; exit 1; }
+          v=$(../bin/go version)
+          echo "$v"
+          grep -q '(plus' <<<"$v" || { echo "::error::built toolchain is not the go-plus fork"; exit 1; }
       - name: Assert the built toolchain is go-plus (Windows)
         if: runner.os == 'Windows'
         working-directory: src

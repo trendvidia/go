@@ -255,6 +255,13 @@ func coroswitch_m(gp *g) {
 		bubble.decActive()
 	}
 
+	// An iter.Pull body resumed by a goroutine inside a goplus.AllocDomain
+	// Run call comes under the domain's stack limit, which the stack it
+	// grew while resumed from outside may be past (trendvidia/go#123).
+	if gnext.goplusCoro != nil {
+		goplusBindStack(gnext)
+	}
+
 	// Switch to gnext. Does not return.
 	gogo(&gnext.sched)
 }

@@ -141,9 +141,14 @@ var ErrMaxStack error = runtime_maxStackError()
 // and the limit applies to each separately.
 //
 // A stack grows by doubling, so the most a goroutine inside Run uses is
-// the largest power of two not above n. A limit below a goroutine's
-// current stack, 0 among them, refuses its next growth inside Run. The growth that is refused
-// still happens, to give the panic and the deferred calls it runs room,
+// the largest power of two not above n. That holds for a goroutine that
+// enters Run on a bigger stack too, one it grew before or one it started
+// on, as a new goroutine may after a collection that saw deep stacks:
+// the stack is shrunk at its next call, back to the limit or to what the
+// goroutine uses if that is more, and so is an [iter.Pull] body's when it
+// comes to count as inside Run. A limit below a goroutine's current
+// stack, 0 among them, refuses its next growth inside Run. The growth
+// that is refused still happens, to give the panic and the deferred calls it runs room,
 // and the stack is shrunk back once the panic is recovered. So the
 // process-wide maximum must be at least twice the limit: a growth past
 // both still ends the process. Deferred calls that grow the stack past

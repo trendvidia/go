@@ -270,14 +270,79 @@ func goplusRaiseMaxStack(gp *g, oldsize uintptr) {
 // grown, as after any growth let through, and since it is past the limit,
 // the next growth is refused and its recovery arms the restore again.
 func goplusRecordRestore(gp *g, oldsize uintptr) {
-	limit := gp.allocDomain.maxStack.Load()
-	for oldsize > fixedStack && uint64(oldsize) > limit {
-		oldsize /= 2
-	}
-	if gp.stackRestore == 0 || oldsize < gp.stackRestore {
-		gp.stackRestore = oldsize
-	}
+	goplusLowerRestore(gp, goplusStackCap(oldsize, gp.allocDomain.maxStack.Load()))
 	gp.restoreArmed = false
+}
+
+// goplusStackCap returns size halved until it is within limit, or down to
+// the smallest stack.
+func goplusStackCap(size uintptr, limit uint64) uintptr {
+	for size > fixedStack && uint64(size) > limit {
+		size /= 2
+	}
+	return size
+}
+
+// goplusLowerRestore makes size the size to shrink gp's stack back to, if
+// no smaller one is recorded already.
+func goplusLowerRestore(gp *g, size uintptr) {
+	if gp.stackRestore == 0 || size < gp.stackRestore {
+		gp.stackRestore = size
+	}
+}
+
+// goplusBindStack is called when gp, which may be about to run or be
+// running, may have just come under its domain's stack limit: the current
+// goroutine as it enters a Run call or returns to an enclosing one
+// (goplus_setAllocDomain), and the body of an iter.Pull iterator as it
+// starts (goplusCoroRecovers) or is resumed (coroswitch_m). If gp is now
+// refusable and its stack is bigger than the limit allows, it arms a
+// restore to the limit and asks gp to stop at its next call, as a recovery
+// does (goplusRecovered): goplusRestoreStack then shrinks the stack to the
+// limit, or to what gp uses if that is more.
+//
+// The limit is otherwise enforced only when the stack grows, and a stack
+// that is already bigger lets the goroutine use all of it first. A
+// goroutine can enter Run on such a stack in two ways: it grew the stack
+// before, outside Run or in a Run with a bigger limit or none, and no
+// collection has shrunk it since; or it is a new goroutine, or iterator
+// body, that started on a bigger stack, because the runtime starts new
+// goroutines on the average stack size the last collection saw
+// (gcComputeStartingStackSize), which a few deep recursions make large.
+// Then the first growth inside Run came at that stack's end, past the
+// limit by as many doublings as the stack was, and where its doubling is
+// past the process-wide maximum, the process ends with a fatal "stack
+// overflow" before any refusal (trendvidia/go#123).
+//
+// While a refusal's panic is pending on gp or running, the restore is
+// lowered but not armed: the recovery arms it, for the reasons given at
+// goplusRecovered. That is the case when the panic leaves a Run call with
+// a bigger limit for an enclosing one with a smaller limit; without the
+// lowering, the recovery would shrink the stack only to the bigger limit.
+func goplusBindStack(gp *g) {
+	if goarch.ArchFamily != goarch.AMD64 && goarch.ArchFamily != goarch.ARM64 {
+		return
+	}
+	d := gp.allocDomain
+	if d == nil {
+		return
+	}
+	size := gp.stack.hi - gp.stack.lo
+	target := goplusStackCap(size, d.maxStack.Load())
+	if target >= size || !goplusRefusable(gp, d) {
+		return
+	}
+	goplusLowerRestore(gp, target)
+	if gp.goplusHijack.slot != 0 {
+		return
+	}
+	for p := gp._panic; p != nil; p = p.link {
+		if _, ok := p.arg.(goplusMaxStackError); ok {
+			return
+		}
+	}
+	gp.restoreArmed = true
+	gp.stackguard0 = stackPreempt
 }
 
 // goplusHijack is a return address on a goroutine's stack that

@@ -14,10 +14,14 @@ import "unsafe"
 // outside Go (C, mmap), or nil. The caller treats those as extent
 // unknown.
 //
-// The size is the allocator's slot, not the size that was requested. It
-// is the requested size rounded up to the object's size class, or to a
-// whole number of pages for a large object, so it may include padding
-// past the end of the value. Small pointer-free objects may also be
+// For a small object the size is the allocator's slot, not the size that
+// was requested: the requested size rounded up to the object's size
+// class, so it may include padding past the end of the value. A large
+// object (over 32 KiB) has a span of its own, and its size is the size
+// that was requested; the rest of its last page is not part of it, and
+// the garbage collector rejects a pointer into it as invalid and stops
+// the program. Every pointer into [base, base+size) is one the garbage
+// collector accepts. Small pointer-free objects may also be
 // packed several to a slot by the tiny allocator; for those the extent
 // covers the whole 16-byte block, neighbours included. A caller that
 // needs the exact bounds of a value, rather than of its allocation,

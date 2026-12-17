@@ -94,4 +94,8 @@ package goplus
 // Level 17: [ObjectPointerFree].
 // Level 18: [ObjectGuest]; a goroutine with [SetNoTinyAlloc] on has every
 // allocation zeroed in full and recorded as a guest's.
-const JIT = 18
+// Level 19: [ObjectExtent], [ObjectPointerFree] and [ObjectGuest] report a
+// large object's size as the size requested. Before, it was rounded up to
+// whole pages, and a pointer into the rest of the last page, which the
+// size allowed, made the garbage collector stop the program.
+const JIT = 19

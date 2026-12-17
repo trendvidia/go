@@ -309,8 +309,10 @@ func TestGoplusMaxStackLate(t *testing.T) {
 		t.Errorf("hookedHelper returned %d times in %d levels, want each call completed", lateReturns, lateLevels+1)
 	}
 	// The growth past the limit comes where hookedLeaf's frame no longer
-	// fits, and the refusal as hookedHelper returns, at the same level.
-	if used := lateLevels * lateFrame; used < limit/2 || used > limit {
+	// fits, and the refusal as hookedHelper returns, at the same level. A
+	// level is about lateFrame, a little less or more by platform, hence
+	// the slack (trendvidia/go#132).
+	if used := lateLevels * lateFrame; used < limit/2 || used > limit+limit/16 {
 		t.Errorf("recursion stopped at %d levels, about %d bytes of stack; want about %d to %d", lateLevels, used, limit/2, limit)
 	}
 }

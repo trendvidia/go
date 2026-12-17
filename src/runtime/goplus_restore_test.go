@@ -389,13 +389,14 @@ func TestGoplusMaxStackRestoreLateCapped(t *testing.T) {
 	if len(depths) != 3 {
 		t.Fatalf("%d refusals recovered, want 3", len(depths))
 	}
-	// A level of lateRecurse is about lateFrame, and its growths come in
-	// hookedLeaf, 16 KiB deeper, hence the slack.
+	// A level of lateRecurse is about lateFrame, a little less or more by
+	// platform, and its growths come in hookedLeaf, 16 KiB deeper, hence
+	// the slack (trendvidia/go#132).
 	if used := depths[0] * lateFrame; used <= restoreLimit {
 		t.Fatalf("the first recursion reached about %d bytes of stack, within the %d-byte limit: the growth past it was not let through", used, restoreLimit)
 	}
 	for i, n := range depths[1:] {
-		if used := n * lateFrame; used > restoreLimit {
+		if used := n * lateFrame; used > restoreLimit+restoreLimit/16 {
 			t.Errorf("recursion %d reached about %d bytes of stack, past the %d-byte limit (all: %v)", i+2, used, restoreLimit, depths)
 		}
 	}

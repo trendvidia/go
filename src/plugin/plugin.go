@@ -263,6 +263,14 @@ func (p *Plugin) Lookup(symName string) (Symbol, error) {
 // (see [Plugin.Dependents]); the caller must Close those plugins
 // first.
 //
+// Close also returns an error and leaves the plugin loaded if any
+// goroutine is in the plugin: one that is in a call into it, or that
+// the plugin's code started and that has not exited. The error names
+// one such goroutine. Close first waits up to 100 milliseconds for
+// them to leave, so a goroutine that has just said it is done does not
+// make it fail. The plugin is unchanged after such an error, and Close
+// can be called again once the goroutine has gone.
+//
 // After a successful Close, [Plugin.Lookup] returns an error. The
 // protection Close provides depends on how a reference into the
 // plugin was obtained:
@@ -308,10 +316,20 @@ func (p *Plugin) Lookup(symName string) (Symbol, error) {
 // a closure a plugin call returned, must release it before Close, and
 // nothing in this package can check that for it.
 //
-// A call that was already in flight when Close began may still be
-// executing plugin code as its image unmaps; the application must
-// ensure every goroutine has returned from calls into the plugin
-// before invoking Close.
+// The plugin's goroutines must exit, and calls into the plugin return,
+// before Close can succeed. A host need do nothing about goroutines the
+// Go runtime starts for itself, such as the garbage collector's, even
+// when the plugin's code was what caused them to start. On Unix, though,
+// a plugin carries its own copy of the other packages it shares with the
+// host, and a goroutine that such a package starts when the plugin first
+// uses it belongs to the plugin. If it never exits, the plugin cannot be
+// closed; a host avoids that by using the package before it opens the
+// plugin. Package os/signal is one: its goroutines start at the first
+// Notify.
+//
+// Close looks at goroutines only. A thread that C code started in the
+// plugin, or a timer that will call a function of the plugin's, is not
+// seen, and faults after Close.
 //
 // Close reports an error, and unloads nothing, for a Plugin value
 // that [Open] did not hand out: a zero plugin.Plugin{}, and equally
@@ -459,11 +477,12 @@ func syncBeforeUnmap()
 // would fault. Phase 2 cannot precede phase 1 for the same reason
 // (descriptors gone, held callers would jump into unmapped text).
 //
-// Concurrent Close + held-call: an in-flight call started before
-// phase 1 may dispatch through the original (still-valid) code
-// pointer it loaded, then phase 2 unmaps the text out from under
-// it. v2 does not STW for unload; the application must ensure no
-// goroutine is mid-call into the plugin when it invokes Close.
+// Concurrent Close + held-call: phase 1 stops the world, and refuses
+// if any goroutine has a frame in the plugin (trendvidia/go#68). It
+// rewrites the descriptors in the same stop, so a call through a
+// Lookup value that starts later reaches the panic stub. One gap is
+// left: a goroutine stopped between loading the code pointer from the
+// descriptor and calling it has no frame in the plugin to be seen by.
 func closePlugin(p *Plugin) error {
 	if p == nil {
 		return nil

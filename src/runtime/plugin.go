@@ -742,6 +742,53 @@ func neutraliseStaticDescriptors(md *moduledata, stubPC uintptr) {
 	}
 }
 
+// goroutineInCode looks for a goroutine that has a stack frame, or
+// started, in the code at [lo, hi). It returns the goroutine's ID and
+// the name of a function there that it is in, or 0 if there is none.
+// The calling goroutine counts.
+//
+// On linux and darwin a plugin calls its own copy of the runtime, so a
+// goroutine blocked in a plugin is in the plugin's gopark, and one the
+// plugin created returns to the plugin's goexit even when it runs the
+// host's code. Those names say little, so the one reported is that of
+// the innermost function there outside package runtime or, failing
+// that, of the function the goroutine started in.
+//
+// The world must be stopped.
+func goroutineInCode(lo, hi uintptr) (goid uint64, fn string) {
+	assertWorldStopped()
+
+	// On the system stack, every goroutine can be unwound from its saved
+	// state, including this one, whose state systemstack saves.
+	systemstack(func() {
+		var u unwinder
+		forEachG(func(gp *g) {
+			if goid != 0 {
+				return
+			}
+			switch readgstatus(gp) {
+			case _Gidle, _Gdead, _Gdeadextra:
+				return
+			}
+			for u.init(gp, unwindSilentErrors); u.valid(); u.next() {
+				if pc := u.frame.pc; pc < lo || pc >= hi {
+					continue
+				}
+				goid = gp.goid
+				fn = funcname(u.frame.fn)
+				if !stringslite.HasPrefix(fn, "runtime.") {
+					return
+				}
+			}
+			if goid != 0 || lo <= gp.startpc && gp.startpc < hi {
+				goid = gp.goid
+				fn = funcname(findfunc(gp.startpc))
+			}
+		})
+	})
+	return goid, fn
+}
+
 // The base and size returned describe the address range the module
 // occupied — its own text..end bounds, which is not the whole mapping
 // (the ELF/Mach-O or PE header sits below text) but is the part a host
@@ -767,15 +814,47 @@ func plugin_close(pluginpath string, heapDescriptors []*uintptr) (errstr string,
 		// (trendvidia/go-archive#35).
 		return "empty pluginpath names the host program, not a plugin", 0, 0
 	}
+	// The check for goroutines in the plugin and the teardown share one
+	// stop: a goroutine that calls a Lookup result afterwards finds the
+	// panic stub, so none can enter the plugin once the check passes.
+	//
+	// A goroutine whose last act in the plugin was to tell the host that
+	// it is done may still be on its way out, so look again for a while
+	// before refusing. Without that, a host that waited for a plugin's
+	// goroutines on a channel was refused in 146 of 1000 closes.
+	const maxWait = 100 * 1000 * 1000 // 100ms, in total
+	for wait, waited := int64(10*1000), int64(0); ; wait *= 2 {
+		stw := stopTheWorld(stwPluginClose)
+		var busy bool
+		errstr, busy, base, size = closePluginModule(pluginpath, heapDescriptors)
+		startTheWorld(stw)
+		if !busy || waited >= maxWait {
+			return errstr, base, size
+		}
+		wait = min(wait, maxWait-waited)
+		timeSleep(wait)
+		waited += wait
+	}
+}
+
+// closePluginModule is plugin_close's work. It reports busy, with an
+// errstr, if a goroutine is in the plugin. The world must be stopped.
+func closePluginModule(pluginpath string, heapDescriptors []*uintptr) (errstr string, busy bool, base, size uintptr) {
+	assertWorldStopped()
+
 	lock(&canonicalSymsLock)
 	defer unlock(&canonicalSymsLock)
 
 	md := findPluginModule(pluginpath)
 	if md == nil {
-		return "plugin not found: " + pluginpath, 0, 0
+		return "plugin not found: " + pluginpath, false, 0, 0
 	}
 	if md.refcount > 0 {
-		return pluginDependentsMsg(md), 0, 0
+		return pluginDependentsMsg(md), false, 0, 0
+	}
+	if goid, fn := goroutineInCode(md.text, md.etext); goid != 0 {
+		var buf [20]byte
+		return "goroutine " + string(itoa(buf[:], goid)) + " is still in the plugin, in " + fn, true, 0, 0
 	}
 
 	// Capture the module's extent before the teardown below unlinks
@@ -889,7 +968,7 @@ func plugin_close(pluginpath string, heapDescriptors []*uintptr) (errstr string,
 	// Rebuild activeModules so the unlinked module disappears from
 	// future iterations.
 	modulesinit()
-	return "", base, size
+	return "", false, base, size
 }
 
 // detachModule unlinks md from the firstmoduledata chain. Shared by

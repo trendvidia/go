@@ -241,6 +241,9 @@ func testMain(m *testing.M) int {
 	goCmd(nil, "build", "-o", "lazygs.exe", "./lazygs")
 	goCmdBuildPluginFor(nil, "lazygs", "-o=lazygs-plugin"+pluginSuffix, "./lazygs/plugin")
 
+	goCmd(nil, "build", "-o", "closelive.exe", "./closelive")
+	goCmdBuildPluginFor(nil, "closelive", "-o=closelive-plugin"+pluginSuffix, "./closelive/plugin")
+
 	goCmd(nil, "build", "-o", "closeunmaps.exe", "./closeunmaps")
 	goCmdBuildPluginFor(nil, "closeunmaps", "-o=closeunmaps-plugin1"+pluginSuffix, "./plugin1")
 
@@ -1201,6 +1204,22 @@ func TestCloseLazyGoroutines(t *testing.T) {
 	out := run(t, "./lazygs.exe")
 	if !strings.Contains(out, "lazygs: done") {
 		t.Fatalf("lazygs.exe did not finish:\n%s", out)
+	}
+}
+
+// TestCloseLiveGoroutine checks that Close refuses, and unloads
+// nothing, while a goroutine is in the plugin (trendvidia/go#68), and
+// that it does not refuse once the goroutine has left. See the
+// fixture for what each probe does.
+func TestCloseLiveGoroutine(t *testing.T) {
+	globalSkip(t)
+	for _, probe := range []string{"blocked", "running", "started", "callback", "shared", "sharedhost", "finished"} {
+		t.Run(probe, func(t *testing.T) {
+			out := run(t, "./closelive.exe", probe)
+			if !strings.Contains(out, "closelive: done") {
+				t.Fatalf("closelive.exe %s did not finish:\n%s", probe, out)
+			}
+		})
 	}
 }
 

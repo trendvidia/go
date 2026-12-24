@@ -98,4 +98,6 @@ package goplus
 // large object's size as the size requested. Before, it was rounded up to
 // whole pages, and a pointer into the rest of the last page, which the
 // size allowed, made the garbage collector stop the program.
-const JIT = 19
+// Level 20: [Layout.Copy], [Layout.CopyArray], [Layout.Clear],
+// [Layout.ClearArray].
+const JIT = 20

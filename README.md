@@ -242,7 +242,7 @@ plugin-defined type, or an interface whose dynamic type lives there. See
 
 `goplus` is the fork's runtime API for embedders such as the govm JIT:
 allocation budgets and stack limits per `goplus.AllocDomain`. These hold
-as of `goplus.JIT` level 19; the package docs give the full rules.
+as of `goplus.JIT` level 20; the package docs give the full rules.
 
 **The stack limit is enforced only on amd64 and arm64.** On other
 architectures `AllocDomain.SetMaxStack` records the limit and stacks grow

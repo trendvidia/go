@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// The runtime half of goplus.NewLayout (a go-plus addition).
+// The runtime half of goplus.NewLayout and the Layout methods (a go-plus
+// addition).
 
 package runtime
 
@@ -10,6 +11,8 @@ import (
 	"internal/abi"
 	"internal/goarch"
 	"internal/runtime/atomic"
+	"internal/runtime/math"
+	"internal/runtime/sys"
 	"unsafe"
 )
 
@@ -76,6 +79,98 @@ func goplus_layoutNew(t unsafe.Pointer) unsafe.Pointer {
 //go:linkname goplus_layoutNewArray goplus.runtime_layoutNewArray
 func goplus_layoutNewArray(t unsafe.Pointer, n int) unsafe.Pointer {
 	return newarray((*_type)(t), n)
+}
+
+// goplus_layoutCopy copies the value of the layout type t at src to dst,
+// with the write barriers the collector needs, as reflect's
+// typedmemmove does, and with the same race, msan and asan reports.
+//
+//go:linkname goplus_layoutCopy goplus.runtime_layoutCopy
+func goplus_layoutCopy(t, dst, src unsafe.Pointer) {
+	typ := (*_type)(t)
+	if raceenabled {
+		callerpc := sys.GetCallerPC()
+		pc := abi.FuncPCABIInternal(goplus_layoutCopy)
+		raceWriteObjectPC(typ, dst, callerpc, pc)
+		raceReadObjectPC(typ, src, callerpc, pc)
+	}
+	if msanenabled {
+		msanwrite(dst, typ.Size_)
+		msanread(src, typ.Size_)
+	}
+	if asanenabled {
+		asanwrite(dst, typ.Size_)
+		asanread(src, typ.Size_)
+	}
+	typedmemmove(typ, dst, src)
+}
+
+// goplus_layoutCopyArray copies n values of the layout type t from src
+// to dst, which may overlap, with the write barriers the collector
+// needs, as reflect's typedslicecopy does. typedslicecopy and
+// slicecopy make the race, msan and asan reports.
+//
+//go:linkname goplus_layoutCopyArray goplus.runtime_layoutCopyArray
+func goplus_layoutCopyArray(t, dst, src unsafe.Pointer, n int) {
+	typ := (*_type)(t)
+	layoutRun(typ, n)
+	if !typ.Pointers() {
+		slicecopy(dst, n, src, n, typ.Size_)
+		return
+	}
+	typedslicecopy(typ, dst, n, src, n)
+}
+
+// goplus_layoutClear zeroes the value of the layout type t at p, with
+// the write barriers the collector needs, and reports the write to the
+// race detector, msan and asan.
+//
+//go:linkname goplus_layoutClear goplus.runtime_layoutClear
+func goplus_layoutClear(t, p unsafe.Pointer) {
+	typ := (*_type)(t)
+	if raceenabled {
+		raceWriteObjectPC(typ, p, sys.GetCallerPC(), abi.FuncPCABIInternal(goplus_layoutClear))
+	}
+	if msanenabled {
+		msanwrite(p, typ.Size_)
+	}
+	if asanenabled {
+		asanwrite(p, typ.Size_)
+	}
+	typedmemclr(typ, p)
+}
+
+// goplus_layoutClearArray zeroes n values of the layout type t at p, with
+// the write barriers the collector needs, and reports the write to the
+// race detector, msan and asan.
+//
+//go:linkname goplus_layoutClearArray goplus.runtime_layoutClearArray
+func goplus_layoutClearArray(t, p unsafe.Pointer, n int) {
+	typ := (*_type)(t)
+	size := layoutRun(typ, n)
+	if size == 0 {
+		return
+	}
+	if raceenabled {
+		racewriterangepc(p, size, sys.GetCallerPC(), abi.FuncPCABIInternal(goplus_layoutClearArray))
+	}
+	if msanenabled {
+		msanwrite(p, size)
+	}
+	if asanenabled {
+		asanwrite(p, size)
+	}
+	reflect_typedarrayclear(typ, p, n)
+}
+
+// layoutRun returns the size of n values of the layout type typ, and
+// panics if n is negative or no run of memory could be that large.
+func layoutRun(typ *_type, n int) uintptr {
+	size, overflow := math.MulUintptr(typ.Size_, uintptr(n))
+	if overflow || size > maxAlloc || n < 0 {
+		panic(plainError("goplus: Layout run length out of range"))
+	}
+	return size
 }
 
 // layoutNameOff is the name every layout type reports, registered once:

@@ -315,7 +315,7 @@ pkg uuid, method (UUID) Compare(UUID) int #62026
 pkg uuid, method (UUID) MarshalText() ([]uint8, error) #62026
 pkg uuid, method (UUID) String() string #62026
 pkg uuid, type UUID [16]uint8 #62026
-pkg goplus, const JIT = 20 #141
+pkg goplus, const JIT = 21 #147
 pkg goplus, const JIT ideal-int #10
 pkg goplus, func Release() string #91
 pkg goplus, func Revision() string #91
@@ -368,3 +368,4 @@ pkg goplus, method (*Layout) ClearArray(unsafe.Pointer, int) #141
 pkg goplus, method (*Layout) Copy(unsafe.Pointer, unsafe.Pointer) #141
 pkg goplus, method (*Layout) CopyArray(unsafe.Pointer, unsafe.Pointer, int) #141
 pkg goplus, type Layout struct #12
+pkg goplus, func Pull[$0 interface{}](iter.Seq[$0]) (func() ($0, bool, bool), func() bool) #147

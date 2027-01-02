@@ -100,4 +100,5 @@ package goplus
 // size allowed, made the garbage collector stop the program.
 // Level 20: [Layout.Copy], [Layout.CopyArray], [Layout.Clear],
 // [Layout.ClearArray].
-const JIT = 20
+// Level 21: [Pull].
+const JIT = 21

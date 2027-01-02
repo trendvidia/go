@@ -799,6 +799,15 @@ func TestAllocBudgetPull(t *testing.T) {
 				next, stop := iter.Pull2(func(yield func(int, int) bool) { *started = true; yield(1, 2) })
 				return started, wrapped, stop
 			},
+			"goplus.Pull": func() (*bool, func() bool, func()) {
+				started := new(bool)
+				var next func() (int, bool, bool)
+				var stop func() bool
+				wrapped := func() bool { _, ok, _ := next(); return ok }
+				wrappedStop := func() { stop() }
+				next, stop = goplus.Pull(func(yield func(int) bool) { *started = true; yield(1) })
+				return started, wrapped, wrappedStop
+			},
 		}
 		for name, pull := range pulls {
 			refused := 0

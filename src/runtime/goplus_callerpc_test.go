@@ -317,19 +317,26 @@ func TestGoplusCallerPCAfterCall(t *testing.T) {
 	}
 }
 
-// TestGoplusPullCoroLast checks that iter.Pull and iter.Pull2 make their
-// coroutine last, after the next and stop functions they return: the
-// coroutine is ended only through those, so a refusal by the stack limit
-// or the allocation budget between newcoro and the return would leave it
-// parked forever. Allocating next's and stop's closures after newcoro, as
+// TestGoplusPullCoroLast checks that iter.Pull, iter.Pull2 and goplus.Pull
+// make their coroutine last, after the next and stop functions they
+// return: the coroutine is ended only through those, so a refusal by the
+// stack limit or the allocation budget between newcoro and the return
+// would leave it parked forever. Allocating next's and stop's closures after newcoro, as
 // upstream does, is such a place.
 func TestGoplusPullCoroLast(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "iter", "iter.go"), nil, 0)
-	if err != nil {
-		t.Fatal(err)
+	var decls []ast.Decl
+	for _, file := range []string{
+		filepath.Join("..", "iter", "iter.go"),
+		filepath.Join("..", "goplus", "pull.go"),
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decls = append(decls, f.Decls...)
 	}
 	checked := 0
-	for _, decl := range f.Decls {
+	for _, decl := range decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Body == nil || fn.Name.Name != "Pull" && fn.Name.Name != "Pull2" {
 			continue
@@ -373,8 +380,8 @@ func TestGoplusPullCoroLast(t *testing.T) {
 			}
 		}
 	}
-	if checked != 2 {
-		t.Fatalf("checked %d of iter.Pull and iter.Pull2; the test does not test them", checked)
+	if checked != 3 {
+		t.Fatalf("checked %d of iter.Pull, iter.Pull2 and goplus.Pull; the test does not test them", checked)
 	}
 }
 

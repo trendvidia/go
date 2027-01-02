@@ -113,7 +113,7 @@ finding an object's extent from an interior pointer, opting a goroutine
 out of the tiny allocator, write barriers, preemption polling and stack
 maps for generated code, allocation domains, and collectable
 layout-only types. All of them have shipped; `goplus.JIT` is the API
-level (7). **Tracked in [#14](https://github.com/trendvidia/go/issues/14).**
+level, and its doc comment lists what each level added. **Tracked in [#14](https://github.com/trendvidia/go/issues/14).**
 
 ---
 

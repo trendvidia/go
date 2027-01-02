@@ -192,9 +192,10 @@ func TestMaxStackOutsideRun(t *testing.T) {
 	}
 }
 
-// TestMaxStackPull checks that the body of an iter.Pull iterator, which
-// runs on a goroutine of its own, is refused while the goroutine that
-// called next is inside Run, and that the panic reaches that caller.
+// TestMaxStackPull checks that the body of an iter.Pull iterator, and of
+// a goplus.Pull one, which runs on a goroutine of its own, is refused while
+// the goroutine that called next is inside Run, and that the panic reaches
+// that caller.
 func TestMaxStackPull(t *testing.T) {
 	needMaxStack(t)
 	limitProcessStack(t, 16<<20)
@@ -202,6 +203,15 @@ func TestMaxStackPull(t *testing.T) {
 	d.SetMaxStack(1 << 20)
 	p := runRefused(d, func() {
 		next, stop := iter.Pull(func(yield func(int) bool) {
+			deep(0, -1)
+			yield(0)
+		})
+		defer stop()
+		next()
+	})
+	wantMaxStack(t, p)
+	p = runRefused(d, func() {
+		next, stop := goplus.Pull(func(yield func(int) bool) {
 			deep(0, -1)
 			yield(0)
 		})

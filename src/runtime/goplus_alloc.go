@@ -135,11 +135,11 @@ func goplusRefusable(gp *g, d *goplusAllocDomain) bool {
 
 // goplusCoroRecovers records that the current goroutine runs the body of
 // coro c and hands its panics to the goroutine waiting on c, so that
-// goplusRefusable may follow c to that goroutine; nil undoes it. iter.Pull
-// and iter.Pull2 call it on either side of the body's recover. A body that
-// thereby comes under a stack limit its stack is already past, as a new
-// goroutine's starting stack can be, has the stack shrunk at its next call
-// (goplusBindStack).
+// goplusRefusable may follow c to that goroutine; nil undoes it. iter.Pull,
+// iter.Pull2 and goplus.Pull call it on either side of the body's recover.
+// A body that thereby comes under a stack limit its stack is already past,
+// as a new goroutine's starting stack can be, has the stack shrunk at its
+// next call (goplusBindStack).
 //
 //go:linknamestd goplusCoroRecovers
 func goplusCoroRecovers(c *coro) {
